@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import numpy as np
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from analysis_api.deps import get_session_store, get_stage_cache
 from analysis_api.schemas import RawSeriesRequest, RawSeriesResponse
 from analysis_api.session import SessionStore
-from analysis_api.staging import require_ready_session, run_staged
+from analysis_api.staging import check_names, require_ready_session, run_staged
 
 router = APIRouter()
 
@@ -18,6 +18,9 @@ def get_raw_series(
     cache=Depends(get_stage_cache),
 ) -> RawSeriesResponse:
     session = require_ready_session(session_store, payload.session_id)
+    check_names(session.bundle, payload.node_ids, payload.metrics)
+    if not (0 <= payload.t0 < payload.t1 <= session.bundle.X.shape[2]) or payload.max_points < 1:
+        raise HTTPException(422, f"need 0 <= t0 < t1 <= {session.bundle.X.shape[2]} and max_points >= 1")
     params = {
         "session_id": payload.session_id,
         "node_ids": sorted(payload.node_ids),

@@ -24,6 +24,16 @@ def require_ready_session(session_store: SessionStore, session_id: str) -> Sessi
     return session
 
 
+def check_names(bundle, node_ids: list[str], metrics: list[str]) -> None:
+    """422 on empty or unknown node/metric names instead of a 500 from list.index / KeyError."""
+    if not node_ids or not metrics:
+        raise HTTPException(422, "node_ids and metrics must not be empty")
+    unknown_nodes = set(node_ids) - set(bundle.nodes)
+    unknown_metrics = set(metrics) - set(bundle.metrics)
+    if unknown_nodes or unknown_metrics:
+        raise HTTPException(422, f"unknown nodes {sorted(unknown_nodes)} / metrics {sorted(unknown_metrics)}")
+
+
 def run_staged(
     cache: RedisStageCache,
     stage: str,
