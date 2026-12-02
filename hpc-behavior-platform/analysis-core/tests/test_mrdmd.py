@@ -129,3 +129,15 @@ def test_mrdmd_spectrum_flatlined_node():
     for mode in modes:
         assert np.all(np.isfinite(mode.amplitude))
         assert mode.amplitude[2] < 1e-9
+
+
+def test_mrdmd_frequency_is_in_original_timesteps_at_deep_levels():
+    """Guards the omega = log(eig) assumption of 1 timestep per sample: if pydmd ever
+    subsamples per level, deep-level modes would report periods scaled by the stride.
+    """
+    period_samples = 40
+    S = _phase_diverse_signal(20, 512, period_samples, np.random.default_rng(0))
+    modes, _ = mrdmd_spectrum(S)
+    deep = [m for m in modes if m.level >= 3 and abs(m.omega.imag) > 1e-6]
+    periods = [2 * np.pi / abs(m.omega.imag) for m in deep]
+    assert any(abs(p - period_samples) < 3 for p in periods)
