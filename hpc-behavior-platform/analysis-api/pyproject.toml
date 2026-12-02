@@ -1,6 +1,6 @@
 [project]
 name = "analysis-api"
-version = "0.1.0"
+version = "0.2.0"
 description = "Phase 5: FastAPI + Redis cache service exposing tensor-store + analysis-core"
 requires-python = ">=3.11"
 dependencies = [

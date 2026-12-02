@@ -1,6 +1,6 @@
 [project]
 name = "analysis-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "Phases 3-4: MulTiDR, ccPCA, mrDMD, baselines, cluster-quality metrics"
 requires-python = ">=3.11"
 dependencies = [

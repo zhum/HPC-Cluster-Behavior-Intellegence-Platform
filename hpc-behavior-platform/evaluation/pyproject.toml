@@ -1,6 +1,6 @@
 [project]
 name = "evaluation"
-version = "0.1.0"
+version = "0.2.0"
 description = "Phase 7: cluster-quality benchmarks, fault-injection, ground-truth cross-check, DR ablation"
 requires-python = ">=3.11"
 dependencies = [

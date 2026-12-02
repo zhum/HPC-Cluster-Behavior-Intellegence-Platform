@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,7 +38,7 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="HPC Behavior Platform Analysis API", lifespan=lifespan)
+    app = FastAPI(title="HPC Behavior Platform Analysis API", version=version("analysis-api"), lifespan=lifespan)
 
     # behavior-ui (Phase 6) is a separate origin (Vite dev server / static
     # host) calling this API directly from the browser.

@@ -91,3 +91,9 @@ def test_session_unknown_node_is_an_error_not_an_all_nan_row(app_client, synthet
     status = _wait_ready(app_client, app_client.post("/session/create", json=body).json()["session_id"])
     assert status["status"] == "error"
     assert "no-such-node" in status["error"]
+
+
+def test_openapi_reports_package_version(app_client):
+    from importlib.metadata import version
+
+    assert app_client.get("/openapi.json").json()["info"]["version"] == version("analysis-api")
