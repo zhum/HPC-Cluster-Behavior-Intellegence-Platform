@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from tests.test_inter import _ready_session
 
 
@@ -80,4 +82,32 @@ def test_zscores_rejects_baseline_window_too_short(app_client, synthetic_client)
             "baseline": {"metric-00": [10, 15]},
         },
     )
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "path,extra",
+    [
+        ("/intra/zscores", {"metrics": ["metric-00"], "band": "2h"}),
+        ("/intra/baseline", {"metric": "metric-00"}),
+    ],
+)
+@pytest.mark.parametrize("node_ids", [["node-000", "no-such-node"], []])
+def test_intra_rejects_unknown_or_empty_nodes(app_client, synthetic_client, path, extra, node_ids):
+    session_id = _ready_session(app_client, synthetic_client)
+    resp = app_client.post(path, json={"session_id": session_id, "node_ids": node_ids, **extra})
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "path,extra",
+    [
+        ("/intra/zscores", {"metrics": ["no-such-metric"], "band": "2h"}),
+        ("/intra/zscores", {"metrics": [], "band": "2h"}),
+        ("/intra/baseline", {"metric": "no-such-metric"}),
+    ],
+)
+def test_intra_rejects_unknown_or_empty_metrics(app_client, synthetic_client, path, extra):
+    session_id = _ready_session(app_client, synthetic_client)
+    resp = app_client.post(path, json={"session_id": session_id, "node_ids": ["node-000"], **extra})
     assert resp.status_code == 422

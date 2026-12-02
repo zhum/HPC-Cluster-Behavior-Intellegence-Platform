@@ -20,6 +20,16 @@ def _resolution_s(times: np.ndarray) -> float:
     return float((times[1] - times[0]) / np.timedelta64(1, "s"))
 
 
+def _check_names(bundle, node_ids: list[str], metrics: list[str]) -> None:
+    """422 on empty or unknown node/metric names instead of a 500 from list.index / KeyError."""
+    if not node_ids or not metrics:
+        raise HTTPException(422, "node_ids and metrics must not be empty")
+    unknown_nodes = set(node_ids) - set(bundle.nodes)
+    unknown_metrics = set(metrics) - set(bundle.metrics)
+    if unknown_nodes or unknown_metrics:
+        raise HTTPException(422, f"unknown nodes {sorted(unknown_nodes)} / metrics {sorted(unknown_metrics)}")
+
+
 @router.post("/intra/zscores", response_model=ZScoresResponse)
 def get_zscores(
     payload: ZScoresRequest,
@@ -27,6 +37,7 @@ def get_zscores(
     cache=Depends(get_stage_cache),
 ) -> ZScoresResponse:
     session = require_ready_session(session_store, payload.session_id)
+    _check_names(session.bundle, payload.node_ids, payload.metrics)
     T = session.bundle.X.shape[2]
     for metric, (t0, t1) in (payload.baseline or {}).items():
         # shorter windows, tiled across the series, add a fake tone to the baseline spectrum
@@ -83,6 +94,7 @@ def get_baseline(
     cache=Depends(get_stage_cache),
 ) -> BaselineResponse:
     session = require_ready_session(session_store, payload.session_id)
+    _check_names(session.bundle, payload.node_ids, [payload.metric])
     params = {"session_id": payload.session_id, "metric": payload.metric, "node_ids": sorted(payload.node_ids)}
 
     def compute():
