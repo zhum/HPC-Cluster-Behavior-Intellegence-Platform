@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from tests.test_session import _wait_ready
 
 
@@ -116,3 +118,32 @@ def test_cluster_means_returns_polylines_for_requested_metrics(app_client, synth
     for cluster_polylines in body["polylines"].values():
         assert set(cluster_polylines) == {"metric-00", "metric-01"}
         assert len(cluster_polylines["metric-00"]) == 40
+
+
+@pytest.mark.parametrize(
+    "path,body",
+    [
+        ("/inter/clusters", {"k": 0}),
+        ("/inter/clusters", {"k": -1}),
+        ("/inter/clusters", {"k": 10**6}),  # more clusters than the 12 nodes
+        ("/inter/clusters", {"n_init": 0}),
+        ("/inter/clusters", {"n_neighbors": 0}),
+        ("/inter/clusters", {"n_neighbors": -3}),
+        ("/inter/embedding", {"min_dist": -1}),
+        ("/inter/embedding", {"min_dist": 5}),
+        ("/inter/explain", {"k": 0}),
+        ("/inter/explain", {"k": 10**6}),
+        ("/inter/timedomain", {"k": 0}),
+        ("/inter/timedomain", {"k": 10**6}),
+        ("/inter/cluster_means", {"metrics": ["metric-00"], "k": 10**6}),
+        ("/inter/cluster_means", {"metrics": ["metric-00"], "smoothing_w": 0}),
+        ("/inter/cluster_means", {"metrics": ["metric-00"], "smoothing_w": -2}),
+        ("/inter/cluster_means", {"metrics": ["metric-00"], "smoothing_w": 10**6}),  # longer than the series
+        ("/inter/cluster_means", {"metrics": ["no-such-metric"]}),
+        ("/inter/cluster_means", {"metrics": []}),
+    ],
+)
+def test_inter_rejects_invalid_parameters(app_client, synthetic_client, path, body):
+    session_id = _ready_session(app_client, synthetic_client)
+    resp = app_client.post(path, json={"session_id": session_id, **body})
+    assert resp.status_code == 422

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TensorRequestModel(BaseModel):
@@ -33,9 +33,9 @@ class SessionStatusResponse(BaseModel):
 
 
 class UmapParams(BaseModel):
-    n_neighbors: int = 15
-    min_dist: float = 0.1
-    random_state: int = 42
+    n_neighbors: int = Field(15, ge=2)  # UMAP needs > 1; dr2_umap clamps to N-1
+    min_dist: float = Field(0.1, ge=0.0, le=1.0)  # UMAP rejects min_dist > spread (1.0)
+    random_state: int = Field(42, ge=0, lt=2**32)
 
 
 class EmbeddingRequest(UmapParams):
@@ -51,8 +51,8 @@ class EmbeddingResponse(BaseModel):
 
 class ClustersRequest(UmapParams):
     session_id: str
-    k: int = 4
-    n_init: int = 10
+    k: int = Field(4, ge=1)
+    n_init: int = Field(10, ge=1)
 
 
 class ClustersResponse(BaseModel):
@@ -65,8 +65,8 @@ class ClustersResponse(BaseModel):
 
 class ExplainRequest(UmapParams):
     session_id: str
-    k: int = 4
-    n_init: int = 10
+    k: int = Field(4, ge=1)
+    n_init: int = Field(10, ge=1)
 
 
 class ExplainResult(BaseModel):
@@ -84,8 +84,8 @@ class ExplainResponse(BaseModel):
 
 class TimeDomainRequest(UmapParams):
     session_id: str
-    k: int = 4
-    n_init: int = 10
+    k: int = Field(4, ge=1)
+    n_init: int = Field(10, ge=1)
 
 
 class NullSegment(BaseModel):
@@ -102,10 +102,10 @@ class TimeDomainResponse(BaseModel):
 
 class ClusterMeansRequest(UmapParams):
     session_id: str
-    k: int = 4
-    n_init: int = 10
-    metrics: list[str]
-    smoothing_w: int = 1
+    k: int = Field(4, ge=1)
+    n_init: int = Field(10, ge=1)
+    metrics: list[str] = Field(min_length=1)
+    smoothing_w: int = Field(1, ge=1)
 
 
 class ClusterMeansResponse(BaseModel):

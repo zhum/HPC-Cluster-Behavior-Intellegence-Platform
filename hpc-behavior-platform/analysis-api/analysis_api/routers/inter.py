@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from analysis_api.deps import get_session_store, get_stage_cache
 from analysis_api.schemas import (
@@ -23,6 +23,13 @@ from analysis_api.staging import require_ready_session, run_staged
 from analysis_core.inter.quality import cluster_quality
 
 router = APIRouter()
+
+
+def _check_k(session, k: int) -> None:
+    """KMeans needs at least k samples; otherwise it raises (a 500)."""
+    n = len(session.bundle.nodes)
+    if k > n:
+        raise HTTPException(422, f"k={k} exceeds the number of nodes ({n})")
 
 
 @router.post("/inter/embedding", response_model=EmbeddingResponse)
@@ -59,6 +66,7 @@ def get_clusters(
     cache=Depends(get_stage_cache),
 ) -> ClustersResponse:
     session = require_ready_session(session_store, payload.session_id)
+    _check_k(session, payload.k)
     params = {
         "session_id": payload.session_id,
         "k": payload.k,
@@ -99,6 +107,7 @@ def get_explain(
     cache=Depends(get_stage_cache),
 ) -> ExplainResponse:
     session = require_ready_session(session_store, payload.session_id)
+    _check_k(session, payload.k)
     params = {
         "session_id": payload.session_id,
         "k": payload.k,
@@ -146,6 +155,7 @@ def get_timedomain(
     cache=Depends(get_stage_cache),
 ) -> TimeDomainResponse:
     session = require_ready_session(session_store, payload.session_id)
+    _check_k(session, payload.k)
     params = {
         "session_id": payload.session_id,
         "k": payload.k,
@@ -188,6 +198,12 @@ def get_cluster_means(
     cache=Depends(get_stage_cache),
 ) -> ClusterMeansResponse:
     session = require_ready_session(session_store, payload.session_id)
+    _check_k(session, payload.k)
+    unknown = set(payload.metrics) - set(session.bundle.metrics)
+    if unknown:
+        raise HTTPException(422, f"unknown metrics {sorted(unknown)}")
+    if payload.smoothing_w > session.bundle.X.shape[2]:
+        raise HTTPException(422, "smoothing_w exceeds the series length")
     params = {
         "session_id": payload.session_id,
         "k": payload.k,
