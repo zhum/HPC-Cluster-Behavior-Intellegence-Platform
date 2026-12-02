@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class TensorRequestModel(BaseModel):
@@ -198,11 +199,21 @@ class JobsOverlayResponse(BaseModel):
     timings_ms: dict[str, float]
 
 
+MAX_STATE_BYTES = 256 * 1024  # saved as one string column, re-written in full on every update/delete
+
+
 class SaveAnalysisRequest(BaseModel):
-    user_id: str
-    name: str
+    user_id: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=200)
     state: dict[str, Any]  # opaque: behavior-ui's Zustand store shape
-    analysis_id: str | None = None  # None = create new; else update (must be owned by user_id)
+    analysis_id: str | None = Field(None, max_length=64)  # None = create new; else update (must be owned by user_id)
+
+    @field_validator("state")
+    @classmethod
+    def _state_size(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if len(json.dumps(v)) > MAX_STATE_BYTES:
+            raise ValueError(f"state exceeds {MAX_STATE_BYTES} bytes")
+        return v
 
 
 class SavedAnalysisSummary(BaseModel):

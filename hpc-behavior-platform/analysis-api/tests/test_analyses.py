@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 
 def test_save_and_list_analysis(app_client):
     resp = app_client.post(
@@ -100,3 +102,32 @@ def test_delete_analysis(app_client):
 def test_delete_nonexistent_analysis_404s(app_client):
     resp = app_client.delete("/analyses/does-not-exist", params={"user_id": "alice"})
     assert resp.status_code == 404
+
+
+_OK = {"user_id": "alice", "name": "n", "state": {}}
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"user_id": ""},
+        {"user_id": "u" * 129},
+        {"name": ""},
+        {"name": "n" * 201},
+        {"state": {"blob": "x" * 300_000}},  # stored in ClickHouse as a string on every save
+        {"analysis_id": "a" * 65},
+    ],
+)
+def test_save_analysis_rejects_invalid_request(app_client, override):
+    assert app_client.post("/analyses", json={**_OK, **override}).status_code == 422
+
+
+def test_save_analysis_accepts_state_at_the_limit(app_client):
+    assert app_client.post("/analyses", json={**_OK, "state": {"b": "x" * 200_000}}).status_code == 200
+
+
+def test_analyses_endpoints_reject_empty_user_id(app_client):
+    aid = app_client.post("/analyses", json=_OK).json()["id"]
+    assert app_client.get("/analyses", params={"user_id": ""}).status_code == 422
+    assert app_client.get(f"/analyses/{aid}", params={"user_id": ""}).status_code == 422
+    assert app_client.delete(f"/analyses/{aid}", params={"user_id": ""}).status_code == 422

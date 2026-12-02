@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from analysis_api.deps import get_saved_analyses_store
 from analysis_api.saved_analyses import SavedAnalysesStore
@@ -23,13 +23,15 @@ def save_analysis(
 
     aid = store.save(payload.user_id, payload.name, payload.state, payload.analysis_id)
     saved = store.get(aid, payload.user_id)
-    assert saved is not None
+    if saved is None:  # an assert would vanish under python -O and fail later with a TypeError
+        raise HTTPException(status_code=500, detail="analysis saved but not yet readable; retry")
     return SavedAnalysisSummary(id=saved["id"], user_id=saved["user_id"], name=saved["name"], updated_at=saved["updated_at"])
 
 
 @router.get("/analyses", response_model=ListAnalysesResponse)
 def list_analyses(
-    user_id: str, store: SavedAnalysesStore = Depends(get_saved_analyses_store)
+    user_id: str = Query(min_length=1, max_length=128),
+    store: SavedAnalysesStore = Depends(get_saved_analyses_store),
 ) -> ListAnalysesResponse:
     analyses = [SavedAnalysisSummary(**a) for a in store.list_for_user(user_id)]
     return ListAnalysesResponse(analyses=analyses)
@@ -37,7 +39,9 @@ def list_analyses(
 
 @router.get("/analyses/{analysis_id}", response_model=SavedAnalysisDetail)
 def get_analysis(
-    analysis_id: str, user_id: str, store: SavedAnalysesStore = Depends(get_saved_analyses_store)
+    analysis_id: str = Path(max_length=64),
+    user_id: str = Query(min_length=1, max_length=128),
+    store: SavedAnalysesStore = Depends(get_saved_analyses_store),
 ) -> SavedAnalysisDetail:
     result = store.get(analysis_id, user_id)
     if result is None:
@@ -47,7 +51,9 @@ def get_analysis(
 
 @router.delete("/analyses/{analysis_id}")
 def delete_analysis(
-    analysis_id: str, user_id: str, store: SavedAnalysesStore = Depends(get_saved_analyses_store)
+    analysis_id: str = Path(max_length=64),
+    user_id: str = Query(min_length=1, max_length=128),
+    store: SavedAnalysesStore = Depends(get_saved_analyses_store),
 ) -> dict[str, bool]:
     deleted = store.delete(analysis_id, user_id)
     if not deleted:
