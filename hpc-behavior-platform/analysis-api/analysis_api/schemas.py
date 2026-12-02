@@ -3,15 +3,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class TensorRequestModel(BaseModel):
     start: datetime
     end: datetime
-    resolution_s: int
-    nodes: list[str] | None = None
-    metrics: list[str] | None = None
+    resolution_s: int = Field(ge=1)
+    nodes: list[str] | None = Field(None, min_length=1)  # None = all; [] would collide with None in the cache key
+    metrics: list[str] | None = Field(None, min_length=1)
+
+    @model_validator(mode="after")
+    def _check_window(self):
+        if (self.start.tzinfo is None) != (self.end.tzinfo is None):
+            raise ValueError("start and end must both be tz-aware or both naive")
+        if self.start.tzinfo is not None and self.start.utcoffset() != self.end.utcoffset():
+            raise ValueError("start and end must use the same UTC offset")
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
 
 
 class SessionCreateResponse(BaseModel):

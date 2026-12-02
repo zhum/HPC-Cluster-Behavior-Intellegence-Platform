@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 
 def _wait_ready(client, session_id, timeout=10.0):
     t0 = time.perf_counter()
@@ -52,3 +54,40 @@ def test_session_create_rejects_oversized_envelope(app_client, synthetic_client)
     status = _wait_ready(app_client, session_id)
     assert status["status"] == "error"
     assert "exceeds envelope" in status["error"]
+
+
+def _body(synthetic_client, **override):
+    _, start, end, resolution_s = synthetic_client
+    return {"start": start.isoformat(), "end": end.isoformat(), "resolution_s": resolution_s, **override}
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"resolution_s": 0},
+        {"resolution_s": -60},
+        {"end": "2025-01-01T00:00:00"},  # before start
+        {"end": "2026-01-01T00:00:00"},  # equal to start
+        {"end": "2026-01-01T00:40:00Z"},  # tz-aware end with a naive start
+        {"nodes": []},
+        {"metrics": []},
+    ],
+)
+def test_session_create_rejects_invalid_request(app_client, synthetic_client, override):
+    resp = app_client.post("/session/create", json=_body(synthetic_client, **override))
+    assert resp.status_code == 422
+
+
+def test_session_envelope_checked_before_fetching_data(app_client, synthetic_client):
+    # 10 years at 1s would be ~3e8 timesteps: must be refused up front, not after allocating the tensor
+    body = _body(synthetic_client, end="2036-01-01T00:00:00", resolution_s=1)
+    status = _wait_ready(app_client, app_client.post("/session/create", json=body).json()["session_id"])
+    assert status["status"] == "error"
+    assert "exceeds envelope" in status["error"]
+
+
+def test_session_unknown_node_is_an_error_not_an_all_nan_row(app_client, synthetic_client):
+    body = _body(synthetic_client, nodes=["node-000", "no-such-node"])
+    status = _wait_ready(app_client, app_client.post("/session/create", json=body).json()["session_id"])
+    assert status["status"] == "error"
+    assert "no-such-node" in status["error"]

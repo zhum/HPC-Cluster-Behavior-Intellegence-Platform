@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from analysis_api.deps import get_clickhouse_client, get_session_store
@@ -7,8 +9,23 @@ from analysis_api.envelope import enforce_envelope
 from analysis_api.schemas import SessionCreateResponse, SessionStatusResponse, TensorRequestModel
 from analysis_api.session import SessionStore
 from tensor_store.api import TensorRequest, get_tensor
+from tensor_store.loader import list_metrics, list_nodes
 
 router = APIRouter()
+
+
+def _check_names_have_data(client, payload: TensorRequestModel) -> None:
+    """Explicitly requested nodes/metrics with no rows in the window would become all-NaN rows."""
+    missing_nodes = set(payload.nodes or []) - set(
+        list_nodes(client, payload.start, payload.end, payload.nodes) if payload.nodes else []
+    )
+    missing_metrics = set(payload.metrics or []) - set(
+        list_metrics(client, payload.start, payload.end, payload.metrics) if payload.metrics else []
+    )
+    if missing_nodes or missing_metrics:
+        raise HTTPException(
+            422, f"no data in window for nodes {sorted(missing_nodes)} / metrics {sorted(missing_metrics)}"
+        )
 
 
 def _materialize(session_store: SessionStore, session_id: str, payload: TensorRequestModel, client) -> None:
@@ -17,6 +34,14 @@ def _materialize(session_store: SessionStore, session_id: str, payload: TensorRe
     the client polls /session/{id}/status until it flips to ready/error.
     """
     try:
+        # Refuse oversized requests before fetching: the tensor can be hundreds of GiB.
+        n_timesteps = math.ceil((payload.end - payload.start).total_seconds() / payload.resolution_s)
+        enforce_envelope(
+            len(payload.nodes) if payload.nodes else 0,
+            len(payload.metrics) if payload.metrics else 0,
+            n_timesteps,
+        )
+        _check_names_have_data(client, payload)
         request = TensorRequest(
             start=payload.start,
             end=payload.end,
