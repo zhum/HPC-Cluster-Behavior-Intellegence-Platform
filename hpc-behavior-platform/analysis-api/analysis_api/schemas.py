@@ -131,6 +131,8 @@ class ZScoresResponse(BaseModel):
     band: str
     segment_used: dict[str, tuple[int, int]]
     degenerate_metrics: list[str]
+    whole_series_baseline: list[str] = []  # default baseline fell back to the whole series
+    excluded_nodes: dict[str, list[str]] = {}  # metric -> node ids too null to analyse (z=0)
     cache_key: str
     timings_ms: dict[str, float]
 

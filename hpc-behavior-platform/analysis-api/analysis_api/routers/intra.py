@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import numpy as np
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from analysis_api.deps import get_session_store, get_stage_cache
 from analysis_api.schemas import BaselineRequest, BaselineResponse, ZScoresRequest, ZScoresResponse
 from analysis_api.session import SessionStore
 from analysis_api.staging import require_ready_session, run_staged
 from analysis_core.intra.baseline import default_baseline
+from analysis_core.intra.mrdmd import MIN_FINEST_WINDOW
 from analysis_core.intra.zscores import compute_zscores
 
 router = APIRouter()
@@ -26,6 +27,11 @@ def get_zscores(
     cache=Depends(get_stage_cache),
 ) -> ZScoresResponse:
     session = require_ready_session(session_store, payload.session_id)
+    T = session.bundle.X.shape[2]
+    for metric, (t0, t1) in (payload.baseline or {}).items():
+        # shorter windows, tiled across the series, add a fake tone to the baseline spectrum
+        if not (0 <= t0 and t1 <= T and t1 - t0 >= min(MIN_FINEST_WINDOW, T)):
+            raise HTTPException(422, f"baseline for {metric} must be a window of at least {MIN_FINEST_WINDOW} samples within [0, {T}]")
     params = {
         "session_id": payload.session_id,
         "node_ids": sorted(payload.node_ids),
@@ -49,6 +55,8 @@ def get_zscores(
             "baseline_windows": {m: [s.start, s.stop] for m, s in result.baseline_windows.items()},
             "segment_used": {m: [s.start, s.stop] for m, s in result.segment_used.items()},
             "degenerate_metrics": result.degenerate_metrics,
+            "whole_series_baseline": result.whole_series_baseline,
+            "excluded_nodes": {m: [payload.node_ids[i] for i in rows] for m, rows in result.excluded_nodes.items()},
         }
         return {"z": result.z}, meta
 
@@ -61,6 +69,8 @@ def get_zscores(
         band=payload.band,
         segment_used={m: (v[0], v[1]) for m, v in meta["segment_used"].items()},
         degenerate_metrics=meta["degenerate_metrics"],
+        whole_series_baseline=meta["whole_series_baseline"],
+        excluded_nodes=meta["excluded_nodes"],
         cache_key=key,
         timings_ms={"zscores": elapsed},
     )

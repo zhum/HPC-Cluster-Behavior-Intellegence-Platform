@@ -17,6 +17,8 @@ from analysis_core.intra.mrdmd import (
     named_bands,
 )
 
+MAX_NULL_FRACTION = 0.5  # node rows at least this null are excluded from a metric's analysis
+
 
 @dataclass
 class ZResult:
@@ -26,6 +28,8 @@ class ZResult:
     band: str
     segment_used: dict[str, slice]  # metric -> segment mrDMD actually ran on
     degenerate_metrics: list[str] = field(default_factory=list)  # std(a_B) == 0
+    excluded_nodes: dict[str, list[int]] = field(default_factory=dict)  # metric -> node rows too null to analyse (z=0)
+    whole_series_baseline: list[str] = field(default_factory=list)  # no quiet window found: baseline includes the anomaly
 
 
 def _band_amplitude(n_nodes: int, modes: list[Mode], f_low: float, f_high: float) -> np.ndarray:
@@ -92,9 +96,22 @@ def compute_zscores(
     baseline_windows_used: dict[str, slice] = {}
     segment_used: dict[str, slice] = {}
     degenerate: list[str] = []
+    excluded: dict[str, list[int]] = {}
+    whole_series: list[str] = []
 
     for m_i, metric in enumerate(metrics):
-        S = tensor_by_metric[metric]
+        S_full = tensor_by_metric[metric]
+        # A mostly-null node (down) would shrink the common valid segment to nothing and zero the whole cluster.
+        keep = np.isnan(S_full).mean(axis=1) < MAX_NULL_FRACTION
+        if not keep.all():
+            excluded[metric] = np.flatnonzero(~keep).tolist()
+        S = S_full[keep]
+        n_kept = S.shape[0]
+        if n_kept == 0:
+            baseline_windows_used[metric] = slice(0, 0)
+            segment_used[metric] = slice(0, 0)
+            degenerate.append(metric)
+            continue
 
         if baseline_windows and metric in baseline_windows:
             t0, t1 = baseline_windows[metric]
@@ -102,23 +119,26 @@ def compute_zscores(
             B = user_baseline(S, t0, t1)
         else:
             window, B = default_baseline(S)
+            if window == slice(0, S.shape[1]):  # default_baseline's fallback when no window is quiet
+                whole_series.append(metric)
         baseline_windows_used[metric] = window
 
         modes_S, seg_S = mrdmd_spectrum(S, max_cycles=max_cycles, min_finest_window=min_finest_window)
+        # B is tiled, so truncating keeps it comparable with a series that ran on a shorter segment
+        B = B[:, : seg_S.stop - seg_S.start]
         modes_B, _ = mrdmd_spectrum(B, max_cycles=max_cycles, min_finest_window=min_finest_window)
         segment_used[metric] = seg_S
-        a_S = _band_amplitude(n_nodes, modes_S, f_low, f_high)
-        a_B = _band_amplitude(n_nodes, modes_B, f_low, f_high)
+        a_S = _band_amplitude(n_kept, modes_S, f_low, f_high)
+        a_B = _band_amplitude(n_kept, modes_B, f_low, f_high)
 
         std_B = a_B.std()
         if std_B == 0:
-            z[:, m_i] = 0.0
             degenerate.append(metric)
         else:
             max_level = compute_max_level(B.shape[1], min_finest_window)
             # a_S and a_B each carry the common-mode noise: their difference twice
             common_var = _common_mode_var(modes_B, f_low, f_high, max_level)
-            z[:, m_i] = (a_S - a_B.mean()) / np.sqrt(std_B**2 + 2 * common_var)
+            z[keep, m_i] = (a_S - a_B.mean()) / np.sqrt(std_B**2 + 2 * common_var)
 
     return ZResult(
         z=z,
@@ -127,4 +147,6 @@ def compute_zscores(
         band=band,
         segment_used=segment_used,
         degenerate_metrics=degenerate,
+        excluded_nodes=excluded,
+        whole_series_baseline=whole_series,
     )

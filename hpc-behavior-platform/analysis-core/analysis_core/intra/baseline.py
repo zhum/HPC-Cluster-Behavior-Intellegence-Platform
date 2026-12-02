@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from analysis_core.intra.mrdmd import MIN_FINEST_WINDOW
+
 
 def _tile_window(S: np.ndarray, window: slice, T: int) -> np.ndarray:
     segment = S[:, window]
@@ -39,7 +41,8 @@ def default_baseline(S: np.ndarray) -> tuple[slice, np.ndarray]:
         else:
             cur_start = None
 
-    window = slice(best_start, best_start + best_len) if best_len > 0 else slice(0, T)
+    # A window shorter than mrDMD's finest window, tiled, injects a fake 1/len tone into B's spectrum.
+    window = slice(best_start, best_start + best_len) if best_len >= min(MIN_FINEST_WINDOW, T) else slice(0, T)
     B = _tile_window(S, window, T)
     return window, B
 

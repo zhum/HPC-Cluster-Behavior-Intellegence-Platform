@@ -84,3 +84,50 @@ def test_zscores_calibrated_on_homogeneous_no_fault_series():
 
     result = compute_zscores({"metric_x": S}, band="2h", resolution_s=60, baseline_windows={"metric_x": (0, 240)})
     assert np.abs(result.z).max() < 3.0
+
+
+def test_whole_series_baseline_fallback_is_reported():
+    # 22 nodes: no timestep has every node inside the global IQR, so the default
+    # baseline is the whole series (anomaly included). The caller must be told.
+    S, _, _ = _anomaly_fixture(np.random.default_rng(0))
+    result = compute_zscores({"metric_x": S}, band="2h", resolution_s=60)
+    assert result.whole_series_baseline == ["metric_x"]
+    brushed = compute_zscores(
+        {"metric_x": S}, band="2h", resolution_s=60, baseline_windows={"metric_x": (0, 200)}
+    )
+    assert brushed.whole_series_baseline == []
+
+
+def test_all_null_metric_is_degenerate():
+    result = compute_zscores({"metric_x": np.full((5, 100), np.nan)}, band="2h", resolution_s=60)
+    assert result.degenerate_metrics == ["metric_x"]
+    assert np.all(result.z == 0)
+
+
+def test_zscores_baseline_matches_series_segment_length(monkeypatch):
+    from analysis_core.intra import zscores as zmod
+
+    seen = []
+    real = zmod.mrdmd_spectrum
+
+    def spy(S, **kw):
+        seen.append(S.shape[1])
+        return real(S, **kw)
+
+    monkeypatch.setattr(zmod, "mrdmd_spectrum", spy)
+    S, _, _ = _anomaly_fixture(np.random.default_rng(0))
+    S[3, 20:40] = np.nan  # gap > 3 samples: mrDMD runs on the common valid segment 40:480
+    result = compute_zscores({"metric_x": S}, band="2h", resolution_s=60)
+    seg = result.segment_used["metric_x"]
+    assert seen[1] == seg.stop - seg.start  # baseline cut to the segment the series actually ran on
+
+
+def test_zscores_excludes_down_node_instead_of_zeroing_the_cluster():
+    S, n_normal, n_anom = _anomaly_fixture(np.random.default_rng(0))
+    S = np.vstack([S, np.full((1, S.shape[1]), np.nan)])  # a node that was down all along
+    result = compute_zscores({"metric_x": S}, band="2h", resolution_s=60)
+    z = result.z[:, 0]
+    assert result.degenerate_metrics == []
+    assert result.excluded_nodes == {"metric_x": [S.shape[0] - 1]}
+    assert z[-1] == 0
+    assert np.all(np.abs(z[n_normal : n_normal + n_anom]) > 3.0)

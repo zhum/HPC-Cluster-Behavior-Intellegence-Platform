@@ -31,3 +31,13 @@ def test_user_baseline_tiles_given_window():
     assert B.shape == (1, 40)
     np.testing.assert_allclose(B[0, :10], S[0, :10])
     np.testing.assert_allclose(B[0, 10:20], S[0, :10])  # tiled repeat
+
+
+def test_default_baseline_rejects_window_too_short_to_tile():
+    # a 10-sample quiet window tiled across 200 samples would put a fake 1/10 cycles/sample tone
+    # into the baseline spectrum; below mrDMD's finest window the whole series is used instead
+    rng = np.random.default_rng(0)
+    S = rng.normal(0, 5.0, size=(10, 200))
+    S[:, 50:60] = rng.normal(0, 0.1, size=(10, 10))
+    window, _ = default_baseline(S)
+    assert window == slice(0, 200)

@@ -66,3 +66,18 @@ def test_baseline_adjust_warm_path_under_500ms(app_client, synthetic_client):
 
     assert resp.status_code == 200
     assert warm_ms < 500
+
+
+def test_zscores_rejects_baseline_window_too_short(app_client, synthetic_client):
+    session_id = _ready_session(app_client, synthetic_client)
+    resp = app_client.post(
+        "/intra/zscores",
+        json={
+            "session_id": session_id,
+            "node_ids": ["node-000", "node-001"],
+            "metrics": ["metric-00"],
+            "band": "2h",
+            "baseline": {"metric-00": [10, 15]},
+        },
+    )
+    assert resp.status_code == 422
